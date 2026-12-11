@@ -11,7 +11,7 @@ from selenium.common.exceptions import NoSuchElementException
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
-OUTPUT_PATH = BASE_DIR / "current_price.txt"
+OUTPUT_DIR = BASE_DIR / "products_current_price.txt"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -19,7 +19,7 @@ logging.basicConfig(
 )
 
 
-def get_driver(product_url):
+def get_driver(match_cleaned_url):
     options = webdriver.ChromeOptions()
     options.add_argument("disable-infobars")
     options.add_argument("start-maximized")
@@ -30,7 +30,7 @@ def get_driver(product_url):
     options.add_argument("disable-blink-features=AutomationControlled")
 
     driver = webdriver.Chrome(options=options)
-    driver.get(product_url)
+    driver.get(match_cleaned_url)
 
     return driver
 
@@ -64,14 +64,20 @@ def clean_price(element1, element2):
     full_float_price = float(clean_price1 + "." + clean_superscript_price)
     return full_float_price
 
-def writing_current_price(full_float_price):
-    with open(OUTPUT_PATH, "w") as file:
+def writing_current_price(full_float_price, product_name):
+    with open(OUTPUT_DIR / f"{product_name}.txt", "w") as file:
         file.write(str(full_float_price))
-        return OUTPUT_PATH
+        return OUTPUT_DIR / f"{product_name}.txt"
 
 def reading_current_price(written_price):
     with open(written_price, "r") as file:
        return file.read()
+
+def regexing_url_input(product_url):
+    pattern = re.compile(r"^https://(?:www\.)?amazon\.[a-z]{2,6}.*?(?:/dp/|/gp/product/)[A-Z0-9].*", re.IGNORECASE)
+    match_cleaned_url = pattern.search(product_url)
+    return match_cleaned_url
+
 
 def regexing_input(receivers_input):
     pattern = re.compile(r"(?:[^ ]+@[^ ]+\.[a-z]+|(?:\+)?[0-9-]{7,15})")
@@ -83,9 +89,10 @@ def main():
     receivers_email = None
     receivers_phone_num = None
     time.sleep(2)
-    receivers_input = input("""Pls drop the URL link for the product you want to monitor followed by 
-    the email of receivers or their phone number(NOTE:start with a '+') or both in the order of 
-    email followed by phone number: """).strip()
+    product_name = input("Please input the products name")
+    product_url = input("Please input the Amazon URL link for the product you want to monitor: ")
+    receivers_input = input("""Pls drop the email of receivers or their phone number(NOTE:start with a '+') or 
+both in the order of email followed by phone number: """).strip()
 
     matches = regexing_input(receivers_input)
     if len(matches) == 2:
@@ -103,7 +110,8 @@ def main():
     elif len(matches) > 2 or len(matches) < 1:
         return f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234"
 
-    driver = get_driver(product_url)
+    match_cleaned_url = regexing_url_input(product_url)
+    driver = get_driver(match_cleaned_url)
 
     while True:
         time.sleep(2)
@@ -117,16 +125,17 @@ def main():
             driver.refresh()
             continue
 
-        if not OUTPUT_PATH.is_file():
+        if not OUTPUT_DIR.exists():
+            OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
             full_float_price = clean_price(element1.text, element2.text)
-            written_price = writing_current_price(full_float_price)
+            written_price = writing_current_price(full_float_price, product_name)
             reading_current_price(written_price)
             time.sleep(2)
         else:
             full_float_price = clean_price(element1.text, element2.text)
-            current_price = reading_current_price(OUTPUT_PATH)
+            current_price = reading_current_price(OUTPUT_DIR / f"{product_name}.txt")
             if current_price != str(full_float_price):
-                updated_current_price = writing_current_price(full_float_price)
+                updated_current_price = writing_current_price(full_float_price,product_name)
                 reading_current_price(updated_current_price)
                 if receivers_email and receivers_phone_num:
                     send_email(element_currency.text, receivers_email, full_float_price, current_price)
@@ -142,7 +151,7 @@ def main():
                         logging.info(f"Update notifications have been sent to phone number:({receivers_phone_num}).")
 
             else:
-                logging.info(f"Price has not changed ({element_currency.text}{full_float_price}).")
+                logging.info(f"The Price for {product_name} product has not changed: ({element_currency.text}{full_float_price}).")
 
             time.sleep(60)
             driver.refresh()
