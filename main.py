@@ -1,12 +1,14 @@
 import os
 import time
 import re
+import smtplib
 import logging
 import yagmail
 from pathlib import Path
 from twilio.rest import Client
 from dotenv import load_dotenv
 from selenium import webdriver
+from twilio.base.exceptions import TwilioRestException
 from selenium.common.exceptions import NoSuchElementException
 load_dotenv()
 
@@ -41,22 +43,30 @@ def send_email(element_currency, receivers_email, full_float_price, current_pric
     content = f"""Hello How are you? The price changed from {element_currency}{current_price} to {element_currency}{full_float_price}.
     Take care! 
     """
-    yag = yagmail.SMTP(user=sender, password=password)
-    email = yag.send(to=receivers_email, subject=subject, contents=content)
-    return email
+    try:
+        yag = yagmail.SMTP(user=sender, password=password)
+        email = yag.send(to=receivers_email, subject=subject, contents=content)
+        return email
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPException) as err:
+        logging.error(f"Email delivery failed: {err}")
+        return None
 
 
 def send_sms(receivers_phone_num):
     api_token = os.getenv("Twilio_Auth_Token")
     auth_sid = os.getenv("Twilio_Account_SID")
+    try:
+        client = Client(auth_sid, api_token)
+        message = client.messages.create(
+            to= receivers_phone_num,
+            from_= os.getenv("Twilio_From_phone_num"),
+            body="sms_internal_alerts"
+        )
+        return message
+    except TwilioRestException:
+        logging.error("Phone Number Invalid or Unavailable")
+        return None
 
-    client = Client(auth_sid, api_token)
-    message = client.messages.create(
-        to= receivers_phone_num,
-        from_= os.getenv("Twilio_From_phone_num"),
-        body="sms_internal_alerts"
-    )
-    return message
 
 def clean_price(element1, element2):
     clean_price1 = (element1.replace(",", "").strip())
@@ -75,8 +85,13 @@ def reading_current_price(written_price):
 
 def regexing_url_input(product_url):
     pattern = re.compile(r"^https://(?:www\.)?amazon\.[a-z]{2,6}.*?(?:/dp/|/gp/product/)[A-Z0-9].*", re.IGNORECASE)
-    match_cleaned_url = pattern.search(product_url)
-    return match_cleaned_url
+    match = pattern.search(product_url)
+    try:
+        if match:
+            match_cleaned_url = match.group()
+            return match_cleaned_url
+    except ValueError:
+        return None
 
 
 def regexing_input(receivers_input):
@@ -89,72 +104,94 @@ def main():
     receivers_email = None
     receivers_phone_num = None
     time.sleep(2)
-    product_name = input("Please input the products name")
-    product_url = input("Please input the Amazon URL link for the product you want to monitor: ")
-    receivers_input = input("""Pls drop the email of receivers or their phone number(NOTE:start with a '+') or 
-both in the order of email followed by phone number: """).strip()
-
-    matches = regexing_input(receivers_input)
-    if len(matches) == 2:
-        receivers_email = matches[0]
-        receivers_phone_num = matches[1]
-        logging.info(
-            f"Receivers email:({receivers_email}) and phone number:({receivers_phone_num}) has been logged and will each receive notification when price changes.")
-    elif len(matches) == 1:
-        if "@" in matches[0]:
-            receivers_email = matches[0]
-            logging.info(f"receivers email:({receivers_email}) has been logged in as the only means of notification.")
-        else:
-            receivers_phone_num = matches[0]
-            logging.info(f"Receivers phone number:({receivers_phone_num}) has been logged in as the only means of notification.")
-    elif len(matches) > 2 or len(matches) < 1:
-        return f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234"
+    product_name = input("Please input the products name: ").strip()
+    product_url = input("Please input the Amazon URL link for the product you want to monitor: ").strip()
 
     match_cleaned_url = regexing_url_input(product_url)
-    driver = get_driver(match_cleaned_url)
+    print(match_cleaned_url)
 
-    while True:
-        time.sleep(2)
-        try:
-            element_currency = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-symbol']")
-            element1 = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-whole']")
-            element2 = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-fraction']")
-        except NoSuchElementException:
-            logging.warning("Encountered an error but will retry")
-            time.sleep(10)
-            driver.refresh()
-            continue
+    if match_cleaned_url is not None:
+        logging.info("Amazon url is valid.")
+        receivers_input = input("""Pls drop the email of receivers or their phone number(NOTE:start with a '+') or 
+    both in the order of email followed by phone number: """).strip()
 
-        if not OUTPUT_DIR.exists():
-            OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-            full_float_price = clean_price(element1.text, element2.text)
-            written_price = writing_current_price(full_float_price, product_name)
-            reading_current_price(written_price)
-            time.sleep(2)
-        else:
-            full_float_price = clean_price(element1.text, element2.text)
-            current_price = reading_current_price(OUTPUT_DIR / f"{product_name}.txt")
-            if current_price != str(full_float_price):
-                updated_current_price = writing_current_price(full_float_price,product_name)
-                reading_current_price(updated_current_price)
-                if receivers_email and receivers_phone_num:
-                    send_email(element_currency.text, receivers_email, full_float_price, current_price)
-                    send_sms(receivers_phone_num)
-                    logging.info(f"Update notifications have been sent to receivers email:({receivers_email}) and phone number:({receivers_phone_num}) respectively.")
-
-                elif receivers_email or receivers_phone_num:
-                    if receivers_email:
-                        send_email(element_currency.text, receivers_email, full_float_price, current_price)
-                        logging.info(f"Update notification have been sent to receivers email:({receivers_email}).")
-                    elif receivers_phone_num:
-                        send_sms(receivers_phone_num)
-                        logging.info(f"Update notifications have been sent to phone number:({receivers_phone_num}).")
-
+        matches = regexing_input(receivers_input)
+        if len(matches) == 2:
+            receivers_email = matches[0]
+            receivers_phone_num = matches[1]
+            logging.info(
+                f"Receivers email:({receivers_email}) and phone number:({receivers_phone_num}) has been logged and will each receive notification when price changes.")
+        elif len(matches) == 1:
+            if "@" in matches[0]:
+                receivers_email = matches[0]
+                logging.info(f"receivers email:({receivers_email}) has been logged in as the only means of notification.")
             else:
-                logging.info(f"The Price for {product_name} product has not changed: ({element_currency.text}{full_float_price}).")
+                receivers_phone_num = matches[0]
+                logging.info(f"Receivers phone number:({receivers_phone_num}) has been logged in as the only means of notification.")
+        elif len(matches) > 2 or len(matches) < 1:
+            return f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234"
 
-            time.sleep(60)
-            driver.refresh()
+        driver = get_driver(match_cleaned_url)
+
+        while True:
+            time.sleep(2)
+            try:
+                element_currency = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-symbol']")
+                element1 = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-whole']")
+                element2 = driver.find_element(by="xpath", value="//div[@id='corePriceDisplay_desktop_feature_div']//span[@class='a-price-fraction']")
+            except NoSuchElementException:
+                logging.warning("Encountered an error but will retry")
+                time.sleep(10)
+                driver.refresh()
+                continue
+
+            if not OUTPUT_DIR.exists():
+                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                full_float_price = clean_price(element1.text, element2.text)
+                written_price = writing_current_price(full_float_price, product_name)
+                reading_current_price(written_price)
+                time.sleep(2)
+            else:
+                full_float_price = clean_price(element1.text, element2.text)
+                current_price = reading_current_price(OUTPUT_DIR / f"{product_name}.txt")
+                if current_price != str(full_float_price):
+                    updated_current_price = writing_current_price(full_float_price, product_name)
+                    reading_current_price(updated_current_price)
+                    if receivers_email and receivers_phone_num:
+                        if send_email(element_currency.text, receivers_email, full_float_price, current_price) is not None:
+                            logging.info(f"Update notification have been sent to receivers email:({receivers_email}).")
+                        else:
+                            logging.error("Receivers email is Invalid or Unavailable")
+                        if send_sms(receivers_phone_num) is not None:
+                            logging.info(f"Update notifications have been sent to receivers email:({receivers_email}) and phone number:({receivers_phone_num}) respectively.")
+                        else:
+                            logging.error("Phone Number Invalid or Unavailable")
+
+
+                    elif receivers_email or receivers_phone_num:
+                        if receivers_email:
+                            if send_email(element_currency.text, receivers_email, full_float_price, current_price) is not None:
+                                logging.info(f"Update notification have been sent to receivers email:({receivers_email}).")
+                            else:
+                                logging.error("Receivers email is Invalid or Unavailable")
+                                break
+                        elif receivers_phone_num:
+                            if send_sms(receivers_phone_num) is not None:
+                                logging.info(f"Update notifications have been sent to phone number:({receivers_phone_num}).")
+                            else:
+                                logging.error("Phone Number Invalid or Unavailable")
+                                break
+
+                else:
+                    logging.info(f"The Price for {product_name} product has not changed: ({element_currency.text}{full_float_price}).")
+
+                time.sleep(60)
+                driver.refresh()
+    else:
+        logging.error("Invalid amazon url")
+        return None
+
+
 
 
 
