@@ -13,7 +13,7 @@ from selenium.common.exceptions import NoSuchElementException
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
-OUTPUT_DIR = BASE_DIR / "products_current_price.txt"
+OUTPUT_DIR = BASE_DIR / "products_current_price"
 
 logging.basicConfig(
     level=logging.INFO,
@@ -47,6 +47,7 @@ def send_email(element_currency, receivers_email, full_float_price, current_pric
         yag = yagmail.SMTP(user=sender, password=password)
         email = yag.send(to=receivers_email, subject=subject, contents=content)
         return email
+
     except (smtplib.SMTPRecipientsRefused, smtplib.SMTPException) as err:
         logging.error(f"Email delivery failed: {err}")
         return None
@@ -64,7 +65,6 @@ def send_sms(receivers_phone_num):
         )
         return message
     except TwilioRestException:
-        logging.error("Phone Number Invalid or Unavailable")
         return None
 
 
@@ -108,12 +108,12 @@ def main():
     product_url = input("Please input the Amazon URL link for the product you want to monitor: ").strip()
 
     match_cleaned_url = regexing_url_input(product_url)
-    print(match_cleaned_url)
 
     if match_cleaned_url is not None:
         logging.info("Amazon url is valid.")
-        receivers_input = input("""Pls drop the email of receivers or their phone number(NOTE:start with a '+') or 
-    both in the order of email followed by phone number: """).strip()
+        time.sleep(2)
+        receivers_input = input("""Pls drop the email of receivers or their phone number
+(NOTE:start with a '+') or both in the order of email followed by phone number: """).strip()
 
         matches = regexing_input(receivers_input)
         if len(matches) == 2:
@@ -129,10 +129,12 @@ def main():
                 receivers_phone_num = matches[0]
                 logging.info(f"Receivers phone number:({receivers_phone_num}) has been logged in as the only means of notification.")
         elif len(matches) > 2 or len(matches) < 1:
-            return f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234"
+            logging.error(f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234")
+            return None
 
         driver = get_driver(match_cleaned_url)
-
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        price_file = OUTPUT_DIR / f"{product_name}.txt"
         while True:
             time.sleep(2)
             try:
@@ -145,27 +147,31 @@ def main():
                 driver.refresh()
                 continue
 
-            if not OUTPUT_DIR.exists():
-                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-                full_float_price = clean_price(element1.text, element2.text)
+            full_float_price = clean_price(element1.text, element2.text)
+
+            if not price_file.exists():
                 written_price = writing_current_price(full_float_price, product_name)
                 reading_current_price(written_price)
                 time.sleep(2)
             else:
-                full_float_price = clean_price(element1.text, element2.text)
-                current_price = reading_current_price(OUTPUT_DIR / f"{product_name}.txt")
+                current_price = reading_current_price(price_file)
                 if current_price != str(full_float_price):
                     updated_current_price = writing_current_price(full_float_price, product_name)
                     reading_current_price(updated_current_price)
                     if receivers_email and receivers_phone_num:
-                        if send_email(element_currency.text, receivers_email, full_float_price, current_price) is not None:
+                        email_sent = send_email(element_currency.text, receivers_email, full_float_price, current_price)
+                        sms_sent = send_sms(receivers_phone_num)
+                        if email_sent is not None:
                             logging.info(f"Update notification have been sent to receivers email:({receivers_email}).")
                         else:
                             logging.error("Receivers email is Invalid or Unavailable")
-                        if send_sms(receivers_phone_num) is not None:
+                        if sms_sent is not None:
                             logging.info(f"Update notifications have been sent to receivers email:({receivers_email}) and phone number:({receivers_phone_num}) respectively.")
                         else:
                             logging.error("Phone Number Invalid or Unavailable")
+                        if email_sent is None and sms_sent is None:
+                            logging.error("Email and Phone Number are Invalid or Unavailable")
+                            break
 
 
                     elif receivers_email or receivers_phone_num:
@@ -185,7 +191,7 @@ def main():
                 else:
                     logging.info(f"The Price for {product_name} product has not changed: ({element_currency.text}{full_float_price}).")
 
-                time.sleep(60)
+                time.sleep(10)
                 driver.refresh()
     else:
         logging.error("Invalid amazon url")
