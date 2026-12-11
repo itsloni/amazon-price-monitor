@@ -28,8 +28,8 @@ A resilient Python automation pipeline built with **Selenium**, **Regex**, **yag
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/itsloni/ecommerce-price-monitor
-cd ecommerce-price-monitor
+git clone https://github.com/itsloni/amazon-price-monitor
+cd amazon-price-monitor
 ```
 
 ### 2. Install Dependencies
