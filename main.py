@@ -19,7 +19,7 @@ logging.basicConfig(
 )
 
 
-def get_driver():
+def get_driver(product_url):
     options = webdriver.ChromeOptions()
     options.add_argument("disable-infobars")
     options.add_argument("start-maximized")
@@ -30,7 +30,7 @@ def get_driver():
     options.add_argument("disable-blink-features=AutomationControlled")
 
     driver = webdriver.Chrome(options=options)
-    driver.get("https://www.amazon.com/PF-WaterWorks-PF0989-Disposal-Installation/dp/B078H38Q1M/")
+    driver.get(product_url)
 
     return driver
 
@@ -83,8 +83,9 @@ def main():
     receivers_email = None
     receivers_phone_num = None
     time.sleep(2)
-    receivers_input = input("""Pls drop the email of receivers or their phone number(NOTE:start with a '+') or both in 
-    the order of email followed by phone number: """).strip()
+    receivers_input = input("""Pls drop the URL link for the product you want to monitor followed by 
+    the email of receivers or their phone number(NOTE:start with a '+') or both in the order of 
+    email followed by phone number: """).strip()
 
     matches = regexing_input(receivers_input)
     if len(matches) == 2:
@@ -102,7 +103,7 @@ def main():
     elif len(matches) > 2 or len(matches) < 1:
         return f"Error, Please put at least a phone number or an email e.g abcd@gmail.com or +2349389878234"
 
-    driver = get_driver()
+    driver = get_driver(product_url)
 
     while True:
         time.sleep(2)
