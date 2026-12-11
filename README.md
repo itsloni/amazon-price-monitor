@@ -1,44 +1,64 @@
-# E-Commerce Price Monitor
+# Automated Amazon Price Monitor 🛒📉
 
-An automated Python price-tracking utility that monitors Amazon product prices in real time using **Selenium WebDriver** and dispatches instant **Email (`yagmail`)** and **SMS (`Twilio`)** alerts whenever a price change occurs.
+A resilient Python automation pipeline built with **Selenium**, **Regex**, **yagmail**, and **Twilio** that monitors any valid Amazon product URL in real time and dispatches automated **Email** and **SMS** alerts whenever a price change is detected.
 
-## Key Features
-* **Resilient Selenium Scraping:** Uses targeted class-based XPaths (`corePriceDisplay_desktop_feature_div` + `a-price-whole` / `a-price-fraction`) with custom user-agent headers and automatic `NoSuchElementException` retry handling.
-* **File-Based State Persistence:** Automatically captures and saves the initial baseline price (`current_price.txt`) on first run and triggers alerts only when subsequent checks detect a price change.
-* **Flexible Multi-Channel Notifications:** Parses user input via Regular Expressions (`re`) to support Email-only, SMS-only, or simultaneous Email + SMS alerting.
-* **Production Engineering:** Anchored with `pathlib`, secured via `.env` environment variables (`python-dotenv`), and instrumented with structured `logging`.
+---
 
-## Project Structure
-```text
-ecommerce-price-monitor/
-├── main.py             # Selenium scraper, price state manager, and alert dispatcher
-├── .env.example        # Template for required Gmail SMTP and Twilio credentials
-├── requirements.txt    # Python dependencies
-├── .gitignore          # Ignored secrets (.env), state files, and virtual environment
-└── README.md           # Project documentation
+## ✨ Key Features
+
+- **Dynamic Amazon URL Validation:** Uses compiled regular expressions (`re`) to validate user-supplied Amazon product links (`/dp/` and `/gp/product/` formats) before launching a browser session.
+- **Per-Product State Persistence:** Automatically creates a `products_current_price/` directory and stores each tracked item's baseline price in its own `<product_name>.txt` file, allowing multiple products to be monitored without state collisions.
+- **Flexible Multi-Channel Alerting:** Parses an email address, an international phone number (`+...`), or both from a single prompt—dispatching Email-only, SMS-only, or dual alerts with graceful partial-failure handling.
+- **Resilient Scraping & Logging:** Anchors XPath selectors to Amazon's primary price container (`corePriceDisplay_desktop_feature_div`), handles temporary DOM load delays (`NoSuchElementException`) with automatic retries, and logs every check and notification event.
+- **Credential Hygiene:** Loads all Gmail SMTP and Twilio API credentials securely from environment variables (`.env`).
+
+---
+
+## 🛠️ Tech Stack
+
+- **Language:** Python 3.x
+- **Browser Automation:** Selenium WebDriver (`webdriver.Chrome`)
+- **Input & URL Parsing:** Python `re` (Regular Expressions), `pathlib`
+- **Notifications:** `yagmail` (Gmail SMTP) & `twilio` (SMS REST API)
+- **Configuration & Logging:** `python-dotenv`, `logging`
+
+---
+
+## 🚀 Setup & Usage
+
+### 1. Clone the Repository
+```bash
+git clone https://github.com/itsloni/ecommerce-price-monitor
+cd ecommerce-price-monitor
 ```
 
-## Setup & Usage
+### 2. Install Dependencies
+```bash
+pip install selenium yagmail twilio python-dotenv
+```
 
-1. **Clone the repository and install dependencies:**
-   ```bash
-   git clone https://github.com/itsloni/ecommerce-price-monitor
-   cd ecommerce-price-monitor
-   pip install -r requirements.txt
-   ```
+### 3. Configure Environment Variables
+Create a `.env` file in the root directory and add your credentials:
+```env
+gmail_email=your_email@gmail.com
+gmail_password=your_gmail_app_password
+Twilio_Account_SID=your_twilio_account_sid
+Twilio_Auth_Token=your_twilio_auth_token
+Twilio_From_phone_num=+1234567890
+```
 
-2. **Configure environment variables:**
-   Create a `.env` file in the project root (see `.env.example`):
-   ```env
-   gmail_email=your_email@gmail.com
-   gmail_password=your_gmail_app_password
-   Twilio_Account_SID=your_twilio_account_sid
-   Twilio_Auth_Token=your_twilio_auth_token
-   Twilio_From_phone_num=+1234567890
-   ```
+### 4. Run the Monitor
+```bash
+python main.py
+```
+Follow the terminal prompts to enter:
+1. **Product name** (used to name the state tracking file)
+2. **Amazon product URL**
+3. **Recipient email, phone number (`+...`), or both**
 
-3. **Run the monitor:**
-   ```bash
-   python main.py
-   ```
-   Enter the recipient's email address, international phone number (starting with `+`), or both when prompted.
+---
+
+## 🔒 Security & Operational Notes
+
+- `.env` and `products_current_price/` are excluded via `.gitignore` so API secrets and local runtime state files are never committed to version control.
+- Built for educational and personal price-monitoring workflows; adjust refresh intervals responsibly to respect target site rate limits.
