@@ -189,7 +189,7 @@ def main():
                                 break
 
                 else:
-                    logging.info(f"The Price for {product_name} product has not changed: ({element_currency.text}{full_float_price}).")
+                    logging.info(f"The Price for {product_name} product has not changed.")
 
                 time.sleep(10)
                 driver.refresh()
